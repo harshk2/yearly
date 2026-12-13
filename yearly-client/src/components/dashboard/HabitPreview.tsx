@@ -1,36 +1,18 @@
-import { useState } from "react";
 import type { HabitPreview as HabitPreviewData } from "../../api/dashboard";
 import SectionCard from "../ui/SectionCard";
 
 interface HabitPreviewProps {
   habits: HabitPreviewData[];
+  onToggle: (id: string, checked: boolean) => void;
+  disabled?: boolean;
 }
 
 /** Quiet habit preview: streak, last-7-days dots, and a calm today check-in. */
-function HabitPreview({ habits: initialHabits }: HabitPreviewProps) {
-  const [habits, setHabits] = useState(initialHabits);
-
-  function toggleToday(id: string) {
-    setHabits((current) =>
-      current.map((habit) => {
-        if (habit.id !== id) return habit;
-
-        const checked = !habit.checkedToday;
-        const last7Days = [...habit.last7Days];
-        last7Days[last7Days.length - 1] = checked;
-
-        return {
-          ...habit,
-          checkedToday: checked,
-          last7Days,
-          streakDays: checked
-            ? habit.streakDays + 1
-            : Math.max(0, habit.streakDays - 1),
-        };
-      }),
-    );
-  }
-
+function HabitPreview({
+  habits,
+  onToggle,
+  disabled = false,
+}: HabitPreviewProps) {
   return (
     <SectionCard title="Habits" meta="Last 7 days">
       {habits.length === 0 ? (
@@ -64,7 +46,8 @@ function HabitPreview({ habits: initialHabits }: HabitPreviewProps) {
                     : "habit-check"
                 }
                 aria-pressed={habit.checkedToday}
-                onClick={() => toggleToday(habit.id)}
+                disabled={disabled}
+                onClick={() => onToggle(habit.id, !habit.checkedToday)}
               >
                 {habit.checkedToday ? "Done today" : "Check in"}
               </button>

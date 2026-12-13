@@ -1,12 +1,6 @@
+import { apiRequest, requireApiResponse } from "./client";
+
 /**
- * Habits data contract.
- *
- * Components only depend on these types and the functions below, so the
- * sample data here can be swapped for real MongoDB-backed API calls
- * (e.g. `api.get("/habits")`, check-in via `POST /habits/:id/check-ins`)
- * without touching the page markup. The shape mirrors the planned MongoDB
- * `habits` collection (userId added server-side).
- *
  * Check-ins are stored as ISO dates (yyyy-mm-dd). `completions` lists the
  * days the habit was done, newest last; today's check-in is derived from
  * whether today is in that list. The current streak counts consecutive
@@ -156,32 +150,35 @@ function describeFrequency(frequency: HabitFrequency): string {
 
 export { describeFrequency };
 
-/** Placeholder API — replace the bodies with real fetches when the API exists. */
 export async function getHabits(): Promise<Habit[]> {
-  return SAMPLE_HABITS.map((habit) => withStreak({ ...habit, completions: [...habit.completions] }));
+  return requireApiResponse(
+    await apiRequest<Habit[]>("/habits"),
+    "habits",
+  ).map(withStreak);
 }
 
 export async function createHabit(input: HabitInput): Promise<Habit> {
-  return {
-    id: `habit-${Date.now()}`,
-    title: input.title,
-    description: input.description,
-    frequency: { kind: input.frequency.kind, weekdays: [...input.frequency.weekdays] },
-    completions: [],
-    streakDays: 0,
-  };
+  const habit = requireApiResponse(
+    await apiRequest<Habit>("/habits", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+    "habit",
+  );
+  return withStreak(habit);
 }
 
 export async function updateHabit(
   id: string,
   input: HabitInput,
 ): Promise<HabitInput & { id: string }> {
-  return {
-    id,
-    title: input.title,
-    description: input.description,
-    frequency: { kind: input.frequency.kind, weekdays: [...input.frequency.weekdays] },
-  };
+  return requireApiResponse(
+    await apiRequest<Habit>(`/habits/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+    "habit",
+  );
 }
 
 export async function checkInHabit(
@@ -189,65 +186,32 @@ export async function checkInHabit(
   isoDate: string,
   checked: boolean,
 ): Promise<{ id: string; isoDate: string; checked: boolean; streakDays: number }> {
-  return { id, isoDate, checked, streakDays: 0 };
+  const current = requireApiResponse(
+    await apiRequest<Habit>(`/habits/${encodeURIComponent(id)}`),
+    "habit",
+  );
+  const completions = new Set(current.completions);
+  if (checked) completions.add(isoDate);
+  else completions.delete(isoDate);
+
+  const updated = requireApiResponse(
+    await apiRequest<Habit>(`/habits/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ completions: [...completions].sort() }),
+    }),
+    "habit",
+  );
+  return {
+    id: updated.id,
+    isoDate,
+    checked,
+    streakDays: computeStreak(updated.frequency, updated.completions),
+  };
 }
 
 export async function deleteHabit(id: string): Promise<{ id: string }> {
+  await apiRequest<void>(`/habits/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
   return { id };
 }
-
-function isoDaysAgo(daysAgo: number, today: string = todayIsoDate()): string {
-  return addDays(today, -daysAgo);
-}
-
-function recentCompletions(
-  scheduled: (isoDate: string) => boolean,
-  missedOffsets: number[] = [],
-  today: string = todayIsoDate(),
-): string[] {
-  const missed = new Set(missedOffsets);
-  const days: string[] = [];
-  for (let offset = 0; offset < 30; offset += 1) {
-    const isoDate = isoDaysAgo(offset, today);
-    if (scheduled(isoDate) && !missed.has(offset)) days.push(isoDate);
-  }
-  return days.reverse();
-}
-
-const SAMPLE_HABITS: Habit[] = [
-  {
-    id: "habit-read",
-    title: "Read before bed",
-    description: "Twenty pages of whatever is on the nightstand.",
-    frequency: { kind: "daily", weekdays: [] },
-    completions: recentCompletions(() => true, [3]),
-    streakDays: 0,
-  },
-  {
-    id: "habit-move",
-    title: "Move for 20 minutes",
-    description: "A walk, stretch, or gentle workout — movement counts.",
-    frequency: { kind: "daily", weekdays: [] },
-    completions: recentCompletions(() => true, [1, 4]),
-    streakDays: 0,
-  },
-  {
-    id: "habit-piano",
-    title: "Piano practice",
-    description: "Scales and the current piece, slowly.",
-    frequency: { kind: "selected_weekdays", weekdays: [1, 3, 5] },
-    completions: recentCompletions(
-      (isoDate) => [1, 3, 5].includes(new Date(`${isoDate}T00:00:00`).getDay()),
-      [],
-    ),
-    streakDays: 0,
-  },
-  {
-    id: "habit-no-sugar",
-    title: "No added sugar",
-    description: "Tea and coffee stay unsweetened.",
-    frequency: { kind: "daily", weekdays: [] },
-    completions: recentCompletions(() => true, []),
-    streakDays: 0,
-  },
-];

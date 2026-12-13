@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { getApiErrorMessage } from "../api/client";
 import {
   createNote,
   deleteNote,
@@ -20,6 +21,9 @@ import NoteFormModal from "../components/notes/NoteFormModal";
  */
 function NotesPage() {
   const [notes, setNotes] = useState<Note[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [formOpen, setFormOpen] = useState(false);
@@ -28,13 +32,18 @@ function NotesPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getNotes().then((loaded) => {
-      if (!cancelled) setNotes(loaded);
-    });
+    setLoadError(null);
+    getNotes()
+      .then((loaded) => {
+        if (!cancelled) setNotes(loaded);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(getApiErrorMessage(error));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryCount]);
 
   /** Categories actually present in the notes, plus the uncategorised ones. */
   const categories = useMemo(() => {
@@ -80,29 +89,43 @@ function NotesPage() {
   }
 
   async function handleSubmit(values: NoteInput) {
-    if (editingNote) {
-      const result = await updateNote(editingNote.id, values);
-      setNotes((current) =>
-        sortNotesByUpdatedAt(
-          (current ?? []).map((note) =>
-            note.id === result.id
-              ? { ...note, ...values, updatedAt: result.updatedAt }
-              : note,
+    setActionError(null);
+    try {
+      if (editingNote) {
+        const result = await updateNote(editingNote.id, values);
+        setNotes((current) =>
+          sortNotesByUpdatedAt(
+            (current ?? []).map((note) =>
+              note.id === result.id
+                ? { ...note, ...values, updatedAt: result.updatedAt }
+                : note,
+            ),
           ),
-        ),
-      );
-    } else {
-      const created = await createNote(values);
-      setNotes((current) => sortNotesByUpdatedAt([created, ...(current ?? [])]));
+        );
+      } else {
+        const created = await createNote(values);
+        setNotes((current) =>
+          sortNotesByUpdatedAt([created, ...(current ?? [])]),
+        );
+      }
+      setFormOpen(false);
+      setEditingNote(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
     }
-    setFormOpen(false);
-    setEditingNote(null);
   }
 
   async function handleDeleteConfirm(note: Note) {
-    await deleteNote(note.id);
-    setNotes((current) => (current ?? []).filter((item) => item.id !== note.id));
-    setDeletingNote(null);
+    setActionError(null);
+    try {
+      await deleteNote(note.id);
+      setNotes((current) =>
+        (current ?? []).filter((item) => item.id !== note.id),
+      );
+      setDeletingNote(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   return (
@@ -122,6 +145,8 @@ function NotesPage() {
           + Add note
         </button>
       </div>
+
+      {actionError ? <p className="form-error" role="alert">{actionError}</p> : null}
 
       <div className="notes-tools">
         <label className="notes-search">
@@ -181,7 +206,19 @@ function NotesPage() {
           : `${visibleNotes.length} ${visibleNotes.length === 1 ? "note" : "notes"}`}
       </p>
 
-      {notes === null ? (
+      {notes === null && loadError ? (
+        <div className="card card--empty" role="alert">
+          <h2 className="card__title">Couldn&apos;t load your notes</h2>
+          <p className="card__text">{loadError}</p>
+          <button
+            type="button"
+            className="button button--primary goals-empty__action"
+            onClick={() => setRetryCount((count) => count + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : notes === null ? (
         <div className="card card--empty" role="status" aria-live="polite">
           <p className="card__text">Loading your notes…</p>
         </div>

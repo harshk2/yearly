@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { getApiErrorMessage } from "../api/client";
 import {
   createGoal,
   deleteGoal,
@@ -24,6 +25,9 @@ const FILTERS: { id: GoalFilter; label: string }[] = [
 
 function GoalsPage() {
   const [goals, setGoals] = useState<Goal[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [filter, setFilter] = useState<GoalFilter>("all");
   const [formOpen, setFormOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
@@ -31,13 +35,18 @@ function GoalsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getGoals().then((loaded) => {
-      if (!cancelled) setGoals(loaded);
-    });
+    setLoadError(null);
+    getGoals()
+      .then((loaded) => {
+        if (!cancelled) setGoals(loaded);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(getApiErrorMessage(error));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryCount]);
 
   const visibleGoals = useMemo(() => {
     if (!goals) return [];
@@ -66,36 +75,53 @@ function GoalsPage() {
   }
 
   async function handleSubmit(values: GoalInput) {
-    if (editingGoal) {
-      await updateGoal(editingGoal.id, values);
-      setGoals((current) =>
-        (current ?? []).map((goal) =>
-          goal.id === editingGoal.id ? { ...goal, ...values } : goal,
-        ),
-      );
-    } else {
-      const created = await createGoal(values);
-      setGoals((current) => [created, ...(current ?? [])]);
+    setActionError(null);
+    try {
+      if (editingGoal) {
+        await updateGoal(editingGoal.id, values);
+        setGoals((current) =>
+          (current ?? []).map((goal) =>
+            goal.id === editingGoal.id ? { ...goal, ...values } : goal,
+          ),
+        );
+      } else {
+        const created = await createGoal(values);
+        setGoals((current) => [created, ...(current ?? [])]);
+      }
+      setFormOpen(false);
+      setEditingGoal(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
     }
-    setFormOpen(false);
-    setEditingGoal(null);
   }
 
   async function handleProgressChange(goal: Goal, progress: number) {
-    const result = await updateGoalProgress(goal.id, progress);
-    setGoals((current) =>
-      (current ?? []).map((item) =>
-        item.id === result.id
-          ? { ...item, progress: result.progress, status: result.status }
-          : item,
-      ),
-    );
+    setActionError(null);
+    try {
+      const result = await updateGoalProgress(goal.id, progress);
+      setGoals((current) =>
+        (current ?? []).map((item) =>
+          item.id === result.id
+            ? { ...item, progress: result.progress, status: result.status }
+            : item,
+        ),
+      );
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   async function handleDeleteConfirm(goal: Goal) {
-    await deleteGoal(goal.id);
-    setGoals((current) => (current ?? []).filter((item) => item.id !== goal.id));
-    setDeletingGoal(null);
+    setActionError(null);
+    try {
+      await deleteGoal(goal.id);
+      setGoals((current) =>
+        (current ?? []).filter((item) => item.id !== goal.id),
+      );
+      setDeletingGoal(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   return (
@@ -115,6 +141,8 @@ function GoalsPage() {
           + Add goal
         </button>
       </div>
+
+      {actionError ? <p className="form-error" role="alert">{actionError}</p> : null}
 
       <div className="goals-summary" role="list" aria-label="Goal summary">
         <div className="goals-summary__item" role="listitem">
@@ -157,7 +185,19 @@ function GoalsPage() {
         </span>
       </div>
 
-      {goals === null ? (
+      {goals === null && loadError ? (
+        <div className="card card--empty" role="alert">
+          <h2 className="card__title">Couldn&apos;t load your goals</h2>
+          <p className="card__text">{loadError}</p>
+          <button
+            type="button"
+            className="button button--primary goals-empty__action"
+            onClick={() => setRetryCount((count) => count + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : goals === null ? (
         <div className="card card--empty" role="status" aria-live="polite">
           <p className="card__text">Loading your goals…</p>
         </div>

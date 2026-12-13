@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { getApiErrorMessage } from "../api/client";
 import {
   checkInHabit,
   computeStreak,
@@ -22,6 +23,9 @@ import HabitFormModal from "../components/habits/HabitFormModal";
  */
 function HabitsPage() {
   const [habits, setHabits] = useState<Habit[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [deletingHabit, setDeletingHabit] = useState<Habit | null>(null);
@@ -30,13 +34,18 @@ function HabitsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getHabits().then((loaded) => {
-      if (!cancelled) setHabits(loaded);
-    });
+    setLoadError(null);
+    getHabits()
+      .then((loaded) => {
+        if (!cancelled) setHabits(loaded);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(getApiErrorMessage(error));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryCount]);
 
   const summary = useMemo(() => {
     const list = habits ?? [];
@@ -57,53 +66,74 @@ function HabitsPage() {
   }
 
   async function handleSubmit(values: HabitInput) {
-    if (editingHabit) {
-      await updateHabit(editingHabit.id, values);
-      setHabits((current) =>
-        (current ?? []).map((habit) =>
-          habit.id === editingHabit.id
-            ? {
-                ...habit,
-                title: values.title,
-                description: values.description,
-                frequency: {
-                  kind: values.frequency.kind,
-                  weekdays: [...values.frequency.weekdays],
-                },
-                streakDays: computeStreak(values.frequency, habit.completions, today),
-              }
-            : habit,
-        ),
-      );
-    } else {
-      const created = await createHabit(values);
-      setHabits((current) => [created, ...(current ?? [])]);
+    setActionError(null);
+    try {
+      if (editingHabit) {
+        await updateHabit(editingHabit.id, values);
+        setHabits((current) =>
+          (current ?? []).map((habit) =>
+            habit.id === editingHabit.id
+              ? {
+                  ...habit,
+                  title: values.title,
+                  description: values.description,
+                  frequency: {
+                    kind: values.frequency.kind,
+                    weekdays: [...values.frequency.weekdays],
+                  },
+                  streakDays: computeStreak(
+                    values.frequency,
+                    habit.completions,
+                    today,
+                  ),
+                }
+              : habit,
+          ),
+        );
+      } else {
+        const created = await createHabit(values);
+        setHabits((current) => [created, ...(current ?? [])]);
+      }
+      setFormOpen(false);
+      setEditingHabit(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
     }
-    setFormOpen(false);
-    setEditingHabit(null);
   }
 
   async function handleToggleToday(habit: Habit, checked: boolean) {
-    await checkInHabit(habit.id, today, checked);
-    setHabits((current) =>
-      (current ?? []).map((item) => {
-        if (item.id !== habit.id) return item;
-        const completions = checked
-          ? [...new Set([...item.completions, today])].sort()
-          : item.completions.filter((date) => date !== today);
-        return {
-          ...item,
-          completions,
-          streakDays: computeStreak(item.frequency, completions, today),
-        };
-      }),
-    );
+    setActionError(null);
+    try {
+      await checkInHabit(habit.id, today, checked);
+      setHabits((current) =>
+        (current ?? []).map((item) => {
+          if (item.id !== habit.id) return item;
+          const completions = checked
+            ? [...new Set([...item.completions, today])].sort()
+            : item.completions.filter((date) => date !== today);
+          return {
+            ...item,
+            completions,
+            streakDays: computeStreak(item.frequency, completions, today),
+          };
+        }),
+      );
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   async function handleDeleteConfirm(habit: Habit) {
-    await deleteHabit(habit.id);
-    setHabits((current) => (current ?? []).filter((item) => item.id !== habit.id));
-    setDeletingHabit(null);
+    setActionError(null);
+    try {
+      await deleteHabit(habit.id);
+      setHabits((current) =>
+        (current ?? []).filter((item) => item.id !== habit.id),
+      );
+      setDeletingHabit(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   return (
@@ -124,6 +154,8 @@ function HabitsPage() {
         </button>
       </div>
 
+      {actionError ? <p className="form-error" role="alert">{actionError}</p> : null}
+
       <div className="goals-summary" role="list" aria-label="Habit summary">
         <div className="goals-summary__item" role="listitem">
           <span className="goals-summary__value">{summary.total}</span>
@@ -143,7 +175,19 @@ function HabitsPage() {
         </div>
       </div>
 
-      {habits === null ? (
+      {habits === null && loadError ? (
+        <div className="card card--empty" role="alert">
+          <h2 className="card__title">Couldn&apos;t load your habits</h2>
+          <p className="card__text">{loadError}</p>
+          <button
+            type="button"
+            className="button button--primary goals-empty__action"
+            onClick={() => setRetryCount((count) => count + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : habits === null ? (
         <div className="card card--empty" role="status" aria-live="polite">
           <p className="card__text">Loading your habits…</p>
         </div>

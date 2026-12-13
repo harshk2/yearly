@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { getApiErrorMessage } from "../api/client";
 import {
   createTask,
   deleteTask,
@@ -42,6 +43,9 @@ function matchesFilter(task: Task, filter: TaskFilter, today: string): boolean {
 
 function TasksPage() {
   const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [formOpen, setFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -51,13 +55,18 @@ function TasksPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getTasks().then((loaded) => {
-      if (!cancelled) setTasks(loaded);
-    });
+    setLoadError(null);
+    getTasks()
+      .then((loaded) => {
+        if (!cancelled) setTasks(loaded);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(getApiErrorMessage(error));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryCount]);
 
   const visibleTasks = useMemo(() => {
     if (!tasks) return [];
@@ -87,38 +96,57 @@ function TasksPage() {
   }
 
   async function handleSubmit(values: TaskInput) {
-    if (editingTask) {
-      await updateTask(editingTask.id, values);
-      setTasks((current) =>
-        sortTasksByDueDate(
-          (current ?? []).map((task) =>
-            task.id === editingTask.id ? { ...task, ...values } : task,
+    setActionError(null);
+    try {
+      if (editingTask) {
+        await updateTask(editingTask.id, values);
+        setTasks((current) =>
+          sortTasksByDueDate(
+            (current ?? []).map((task) =>
+              task.id === editingTask.id ? { ...task, ...values } : task,
+            ),
           ),
-        ),
-      );
-    } else {
-      const created = await createTask(values);
-      setTasks((current) => sortTasksByDueDate([created, ...(current ?? [])]));
+        );
+      } else {
+        const created = await createTask(values);
+        setTasks((current) => sortTasksByDueDate([created, ...(current ?? [])]));
+      }
+      setFormOpen(false);
+      setEditingTask(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
     }
-    setFormOpen(false);
-    setEditingTask(null);
   }
 
   async function handleToggleCompleted(task: Task, completed: boolean) {
-    const result = await updateTaskCompleted(task.id, completed);
-    setTasks((current) =>
-      sortTasksByDueDate(
-        (current ?? []).map((item) =>
-          item.id === result.id ? { ...item, completed: result.completed } : item,
+    setActionError(null);
+    try {
+      const result = await updateTaskCompleted(task.id, completed);
+      setTasks((current) =>
+        sortTasksByDueDate(
+          (current ?? []).map((item) =>
+            item.id === result.id
+              ? { ...item, completed: result.completed }
+              : item,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   async function handleDeleteConfirm(task: Task) {
-    await deleteTask(task.id);
-    setTasks((current) => (current ?? []).filter((item) => item.id !== task.id));
-    setDeletingTask(null);
+    setActionError(null);
+    try {
+      await deleteTask(task.id);
+      setTasks((current) =>
+        (current ?? []).filter((item) => item.id !== task.id),
+      );
+      setDeletingTask(null);
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
   }
 
   return (
@@ -138,6 +166,8 @@ function TasksPage() {
           + Add task
         </button>
       </div>
+
+      {actionError ? <p className="form-error" role="alert">{actionError}</p> : null}
 
       <div className="goals-summary" role="list" aria-label="Task summary">
         <div className="goals-summary__item" role="listitem">
@@ -180,7 +210,19 @@ function TasksPage() {
         </span>
       </div>
 
-      {tasks === null ? (
+      {tasks === null && loadError ? (
+        <div className="card card--empty" role="alert">
+          <h2 className="card__title">Couldn&apos;t load your tasks</h2>
+          <p className="card__text">{loadError}</p>
+          <button
+            type="button"
+            className="button button--primary goals-empty__action"
+            onClick={() => setRetryCount((count) => count + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : tasks === null ? (
         <div className="card card--empty" role="status" aria-live="polite">
           <p className="card__text">Loading your tasks…</p>
         </div>

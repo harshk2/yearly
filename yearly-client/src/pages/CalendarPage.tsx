@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { getApiErrorMessage } from "../api/client";
 import { getTasks, sortTasksByDueDate, todayIsoDate, type Task } from "../api/tasks";
 import CalendarGrid from "../components/calendar/CalendarGrid";
 import SelectedDatePanel from "../components/calendar/SelectedDatePanel";
@@ -19,6 +20,8 @@ function CalendarPage() {
   const todayDate = parseIsoDate(today);
 
   const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
   const [selectedDate, setSelectedDate] = useState(today);
   const [viewDate, setViewDate] = useState({
     year: todayDate.getFullYear(),
@@ -27,13 +30,18 @@ function CalendarPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getTasks().then((loaded) => {
-      if (!cancelled) setTasks(loaded);
-    });
+    setLoadError(null);
+    getTasks()
+      .then((loaded) => {
+        if (!cancelled) setTasks(loaded);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(getApiErrorMessage(error));
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryCount]);
 
   /** ISO date → how many tasks are due that day (drives the dots). */
   const taskCountsByDate = useMemo(() => {
@@ -133,58 +141,72 @@ function CalendarPage() {
         </div>
       </div>
 
-      <div className="calendar-layout">
-        <section className="card calendar-card" aria-label="Month view">
-          <header className="calendar-card__head">
-            <div className="calendar-card__nav">
-              <button
-                type="button"
-                className="icon-button calendar-nav-button"
-                onClick={() => goToMonth(-1)}
-                aria-label="Previous month"
-              >
-                ‹
-              </button>
-              <h2 className="calendar-card__title" aria-live="polite">
-                {formatMonthTitle(viewDate.year, viewDate.month)}
-              </h2>
-              <button
-                type="button"
-                className="icon-button calendar-nav-button"
-                onClick={() => goToMonth(1)}
-                aria-label="Next month"
-              >
-                ›
-              </button>
+      {loadError ? (
+        <div className="card card--empty" role="alert">
+          <h2 className="card__title">Couldn&apos;t load calendar tasks</h2>
+          <p className="card__text">{loadError}</p>
+          <button
+            type="button"
+            className="button button--primary goals-empty__action"
+            onClick={() => setRetryCount((count) => count + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      ) : (
+            <div className="calendar-layout">
+              <section className="card calendar-card" aria-label="Month view">
+                <header className="calendar-card__head">
+                  <div className="calendar-card__nav">
+                    <button
+                      type="button"
+                      className="icon-button calendar-nav-button"
+                      onClick={() => goToMonth(-1)}
+                      aria-label="Previous month"
+                    >
+                      ‹
+                    </button>
+                    <h2 className="calendar-card__title" aria-live="polite">
+                      {formatMonthTitle(viewDate.year, viewDate.month)}
+                    </h2>
+                    <button
+                      type="button"
+                      className="icon-button calendar-nav-button"
+                      onClick={() => goToMonth(1)}
+                      aria-label="Next month"
+                    >
+                      ›
+                    </button>
+                  </div>
+                  <span className="section-card__meta" aria-live="polite">
+                    {tasks === null
+                      ? "Loading…"
+                      : `${summary.thisMonth} ${summary.thisMonth === 1 ? "task" : "tasks"} scheduled`}
+                  </span>
+                </header>
+
+                <CalendarGrid
+                  days={monthDays}
+                  today={today}
+                  selectedDate={selectedDate}
+                  taskCountsByDate={taskCountsByDate}
+                  onSelectDate={handleSelectDate}
+                />
+
+                <p className="calendar-legend">
+                  <span className="calendar-day__dot" aria-hidden="true" /> = tasks
+                  scheduled that day
+                </p>
+              </section>
+
+              <SelectedDatePanel
+                date={selectedDate}
+                today={today}
+                tasks={selectedTasks}
+                loading={tasks === null}
+              />
             </div>
-            <span className="section-card__meta" aria-live="polite">
-              {tasks === null
-                ? "Loading…"
-                : `${summary.thisMonth} ${summary.thisMonth === 1 ? "task" : "tasks"} scheduled`}
-            </span>
-          </header>
-
-          <CalendarGrid
-            days={monthDays}
-            today={today}
-            selectedDate={selectedDate}
-            taskCountsByDate={taskCountsByDate}
-            onSelectDate={handleSelectDate}
-          />
-
-          <p className="calendar-legend">
-            <span className="calendar-day__dot" aria-hidden="true" /> = tasks
-            scheduled that day
-          </p>
-        </section>
-
-        <SelectedDatePanel
-          date={selectedDate}
-          today={today}
-          tasks={selectedTasks}
-          loading={tasks === null}
-        />
-      </div>
+      )}
     </section>
   );
 }

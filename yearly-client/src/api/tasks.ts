@@ -1,11 +1,4 @@
-/**
- * Tasks data contract.
- *
- * Components only depend on these types and the functions below, so the
- * sample data here can be swapped for real MongoDB-backed API calls
- * (e.g. `api.get("/tasks")`) without touching the page markup. The shape
- * mirrors the planned MongoDB `tasks` collection (userId added server-side).
- */
+import { apiRequest, requireApiResponse } from "./client";
 
 export type TaskPriority = "low" | "medium" | "high";
 
@@ -60,108 +53,52 @@ export function sortTasksByDueDate(tasks: Task[]): Task[] {
   });
 }
 
-/** Placeholder API — replace the bodies with real fetches when the API exists. */
 export async function getTasks(): Promise<Task[]> {
-  return sortTasksByDueDate(SAMPLE_TASKS.map((task) => ({ ...task })));
+  return sortTasksByDueDate(
+    requireApiResponse(await apiRequest<Task[]>("/tasks"), "tasks"),
+  );
 }
 
 export async function createTask(input: TaskInput): Promise<Task> {
-  return {
-    id: `task-${Date.now()}`,
-    ...input,
-    completed: false,
-  };
+  return requireApiResponse(
+    await apiRequest<Task>("/tasks", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+    "task",
+  );
 }
 
 export async function updateTask(
   id: string,
   input: TaskInput,
 ): Promise<TaskInput & { id: string }> {
-  return { id, ...input };
+  return requireApiResponse(
+    await apiRequest<Task>(`/tasks/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+    "task",
+  );
 }
 
 export async function updateTaskCompleted(
   id: string,
   completed: boolean,
 ): Promise<{ id: string; completed: boolean }> {
-  return { id, completed };
+  const task = requireApiResponse(
+    await apiRequest<Task>(`/tasks/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ completed }),
+    }),
+    "task",
+  );
+  return { id: task.id, completed: task.completed };
 }
 
 export async function deleteTask(id: string): Promise<{ id: string }> {
+  await apiRequest<void>(`/tasks/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
   return { id };
 }
-
-const SAMPLE_TASKS: Task[] = [
-  {
-    id: "task-review",
-    title: "Review this week's priorities",
-    description: "Ten quiet minutes with a notebook before the week begins.",
-    dueDate: "2026-12-13",
-    priority: "medium",
-    category: "Personal",
-    completed: true,
-  },
-  {
-    id: "task-read-pages",
-    title: "Read 30 pages before breakfast",
-    description: "Continue the current novel — a small, steady habit.",
-    dueDate: "2026-12-13",
-    priority: "high",
-    category: "Learning",
-    completed: true,
-  },
-  {
-    id: "task-piano",
-    title: "30-minute piano practice",
-    description: "Scales and the new piece, slowly and without rushing.",
-    dueDate: "2026-12-13",
-    priority: "medium",
-    category: "Learning",
-    completed: false,
-  },
-  {
-    id: "task-long-run",
-    title: "Plan tomorrow's long run",
-    description: "Pick a route, check the weather, and lay out kit the night before.",
-    dueDate: "2026-12-13",
-    priority: "low",
-    category: "Health",
-    completed: false,
-  },
-  {
-    id: "task-budget",
-    title: "Check monthly budget",
-    description: "Review spending and move the usual amount to savings.",
-    dueDate: "2026-12-15",
-    priority: "medium",
-    category: "Finance",
-    completed: false,
-  },
-  {
-    id: "task-dentist",
-    title: "Book a dentist check-up",
-    description: "",
-    dueDate: "2026-12-17",
-    priority: "low",
-    category: "Health",
-    completed: false,
-  },
-  {
-    id: "task-course",
-    title: "Finish module 4 of the design course",
-    description: "Take notes on the final section before the project brief.",
-    dueDate: "2026-12-19",
-    priority: "high",
-    category: "Career",
-    completed: false,
-  },
-  {
-    id: "task-gifts",
-    title: "Buy thoughtful gifts for family",
-    description: "Shortlist a few ideas, then order in one go.",
-    dueDate: "2026-12-20",
-    priority: "medium",
-    category: "Personal",
-    completed: false,
-  },
-];

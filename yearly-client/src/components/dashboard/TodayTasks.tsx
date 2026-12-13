@@ -4,9 +4,10 @@ import SectionCard from "../ui/SectionCard";
 interface TodayTasksProps {
   tasks: TodayTask[];
   onToggle: (id: string) => void;
+  disabled?: boolean;
 }
 
-function TodayTasks({ tasks, onToggle }: TodayTasksProps) {
+function TodayTasks({ tasks, onToggle, disabled = false }: TodayTasksProps) {
   const done = tasks.filter((task) => task.completed).length;
 
   return (
@@ -29,12 +30,13 @@ function TodayTasks({ tasks, onToggle }: TodayTasksProps) {
                   className="task-item__checkbox"
                   type="checkbox"
                   checked={task.completed}
+                  disabled={disabled}
                   onChange={() => onToggle(task.id)}
                 />
                 <label htmlFor={checkboxId} className="task-item__body">
                   <span className="task-item__title">{task.title}</span>
                   <span className="task-item__meta">
-                    {task.goalTitle} · {task.time}
+                    {task.category} · {task.dueDate}
                     {task.priority === "high" ? " · High priority" : ""}
                   </span>
                 </label>

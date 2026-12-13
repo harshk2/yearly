@@ -185,3 +185,12 @@ The project currently has no automated test script or test files. A basic backen
 ```powershell
 Get-ChildItem yearly-server\src -Recurse -Filter *.js | ForEach-Object { node --check $_.FullName }
 ```
+
+## Code0-assisted development record
+
+| Development activity | How Code0 helped | Independent verification | Outcome |
+| --- | --- | --- | --- |
+| Project documentation | Reviewed the project scripts, environment configuration, routes, and frontend API clients to prepare setup, feature, and API documentation. | Cross-checked the README instructions against both `package.json` files, the route/controller implementations, and the `.env.example` files. | Added root-level setup and API documentation, including screenshot placeholders. |
+| Git and environment hygiene | Reviewed and expanded the frontend and backend ignore rules. | Used `git check-ignore` to check local environment files, dependencies, and build output; checked tracked paths and scanned project files for credential patterns. | Local `.env` files, `node_modules`, and build output are ignored; only the safe environment examples are tracked. |
+| Dependency security review | Inspected the backend audit report and dependency paths, and compared available compatible package versions and the Mongoose migration requirements. | Confirmed installed and latest-in-range versions with `npm ls` and npm registry metadata; tried non-forced `npm audit fix` and reran `npm audit`. | No safe compatible fix was available without a major or out-of-range dependency change, so no dependency upgrade was made; outstanding findings are documented for follow-up. |
+| Build and backend validation | Ran the frontend production build and syntax checks for the backend source. | Checked the build and `node --check` command results, along with `git diff --check`. | Frontend build, backend syntax checks, and diff validation passed. |

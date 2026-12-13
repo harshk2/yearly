@@ -19,7 +19,7 @@ function isValidCalendarDate(value) {
   return !Number.isNaN(date.getTime());
 }
 
-function deriveStatus(progress) {
+export function deriveStatus(progress) {
   if (progress >= 100) return 'completed';
   if (progress > 0) return 'in_progress';
   return 'not_started';
@@ -76,8 +76,10 @@ const goalSchema = new mongoose.Schema(
 );
 
 // Keep status in sync with progress, exactly as the frontend does.
-// Derived on every save whenever progress was set (or is being created),
-// so progress and status can never disagree in the database.
+// Derived on every save whenever the document is new or progress changed,
+// so create-via-save can never persist an inconsistent status.
+// NOTE: findByIdAndUpdate bypasses this hook; the update controller
+// derives status explicitly (see goal.controller.js).
 goalSchema.pre('save', function keepStatusInSync() {
   if (this.isNew || this.isModified('progress')) {
     this.status = deriveStatus(this.progress ?? 0);

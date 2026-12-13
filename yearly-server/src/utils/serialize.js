@@ -19,6 +19,15 @@ function toPlain(doc) {
   return typeof doc?.toObject === 'function' ? doc.toObject() : { ...doc };
 }
 
+// Defence in depth: never let a response disagree with progress, even if
+// a legacy document was stored with a stale status. The update controller
+// persists the derived status; this keeps reads consistent regardless.
+export function deriveGoalStatus(progress) {
+  if (progress >= 100) return 'completed';
+  if (progress > 0) return 'in_progress';
+  return 'not_started';
+}
+
 export function serializeGoal(doc) {
   const goal = toPlain(doc);
   return {
@@ -27,7 +36,7 @@ export function serializeGoal(doc) {
     description: goal.description ?? '',
     category: goal.category,
     targetDate: toDateOnly(goal.targetDate),
-    status: goal.status,
+    status: deriveGoalStatus(goal.progress ?? 0),
     progress: goal.progress,
     createdAt: goal.createdAt,
     updatedAt: goal.updatedAt,
